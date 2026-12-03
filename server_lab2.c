@@ -100,9 +100,17 @@ int main(int argc, char *argv[])
 
     setvbuf(stdout, NULL, _IOLBF, 0);
 
-    int server_fd = create_server(port);
-    if (server_fd == -1)
+    sigset_t blocked_mask;
+    sigset_t original_mask;
+    sigemptyset(&blocked_mask);
+    sigaddset(&blocked_mask, SIGHUP);
+    sigaddset(&blocked_mask, SIGINT);
+    sigaddset(&blocked_mask, SIGTERM);
+
+    if (sigprocmask(SIG_BLOCK, &blocked_mask, &original_mask) == -1) {
+        perror("sigprocmask");
         return EXIT_FAILURE;
+    }
 
     struct sigaction action;
     memset(&action, 0, sizeof(action));
@@ -114,22 +122,12 @@ int main(int argc, char *argv[])
         sigaction(SIGINT, &action, NULL) == -1 ||
         sigaction(SIGTERM, &action, NULL) == -1) {
         perror("sigaction");
-        close(server_fd);
         return EXIT_FAILURE;
     }
 
-    sigset_t blocked_mask;
-    sigset_t original_mask;
-    sigemptyset(&blocked_mask);
-    sigaddset(&blocked_mask, SIGHUP);
-    sigaddset(&blocked_mask, SIGINT);
-    sigaddset(&blocked_mask, SIGTERM);
-
-    if (sigprocmask(SIG_BLOCK, &blocked_mask, &original_mask) == -1) {
-        perror("sigprocmask");
-        close(server_fd);
+    int server_fd = create_server(port);
+    if (server_fd == -1)
         return EXIT_FAILURE;
-    }
 
     printf("Сервер запущен: порт %d, PID %d\n", port, (int)getpid());
     printf("Сигнал: kill -HUP %d, остановка: Ctrl+C\n", (int)getpid());
@@ -179,6 +177,8 @@ int main(int argc, char *argv[])
                 } else if (set_nonblocking(new_fd) == -1) {
                     perror("fcntl");
                     close(new_fd);
+                    printf("Соединение %d закрыто: не удалось перевести в неблокирующий режим\n",
+                           new_fd);
                 } else {
                     client_fd = new_fd;
                     printf("Соединение %d оставлено открытым\n", new_fd);
